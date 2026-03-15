@@ -1,0 +1,26 @@
+{
+  "name": "@striderlabs/mcp-zipcar",
+  "version": "1.0.0",
+  "description": "MCP server for Zipcar car sharing service automation",
+  "author": "Strider Labs <hello@striderlabs.ai>",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "striderlabs-mcp-zipcar": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "patchright": "^1.49.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  },
+  "mcpName": "io.github.markswendsen-code/zipcar"
+}
