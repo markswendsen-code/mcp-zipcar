@@ -189,6 +189,22 @@ async function reserveCar(args) {
                 included_miles: getText("[class*='includedMiles'], [class*='miles']"),
             };
         });
+        // CONFIRM GATE: do not click confirm unless confirm===true. Return a PREVIEW with real costs.
+        if (args.confirm !== true) {
+            return JSON.stringify({
+                preview: true,
+                action: "reserve_car",
+                warning: "This will charge your account and book a PAID Zipcar reservation. Nothing has been reserved.",
+                details: {
+                    car_id: args.car_id,
+                    start_time: args.start_time,
+                    end_time: args.end_time,
+                    plan: args.plan || "default",
+                },
+                cost_summary: summary,
+                next_step: "Re-call reserve_car with confirm:true to actually reserve.",
+            });
+        }
         // Click confirm/reserve button
         const confirmBtn = await page.$("[data-testid='confirm-reservation'], [class*='ConfirmButton'], button[type='submit']");
         if (confirmBtn) {
@@ -204,6 +220,16 @@ async function reserveCar(args) {
                 message: getText("[class*='confirmationMessage'], [class*='success']"),
             };
         });
+        // VERIFY-OR-FAIL-LOUD: require a real reservation id read from the confirmation page.
+        if (!confirmation.reservation_id || confirmation.reservation_id === "N/A") {
+            return JSON.stringify({
+                status: "error",
+                success: false,
+                message: "Reservation could not be verified: no confirmation number was found on the page after submitting. " +
+                    "The car may NOT be reserved. Check your Zipcar reservations before retrying.",
+                cost_summary: summary,
+            });
+        }
         return JSON.stringify({
             status: "success",
             reservation: {
@@ -247,6 +273,22 @@ async function extendReservation(args) {
         if (newEndInput) {
             await newEndInput.fill(args.new_end_time);
         }
+        // Read the additional cost shown before confirming, for the preview.
+        const previewCost = await page.evaluate(() => {
+            const getText = (sel) => document.querySelector(sel)?.innerText?.trim() || "N/A";
+            return getText("[class*='additionalCost'], [class*='cost']");
+        });
+        // CONFIRM GATE: do not click confirm-extend unless confirm===true.
+        if (args.confirm !== true) {
+            return JSON.stringify({
+                preview: true,
+                action: "extend_reservation",
+                warning: "This will extend a PAID Zipcar reservation and may incur additional charges. Nothing has been changed.",
+                details: { reservation_id: args.reservation_id, new_end_time: args.new_end_time },
+                additional_cost: previewCost,
+                next_step: "Re-call extend_reservation with confirm:true to actually extend.",
+            });
+        }
         // Confirm extension
         const confirmBtn = await page.$("[data-testid='confirm-extend'], button[type='submit'], [class*='ConfirmExtend']");
         if (confirmBtn) {
@@ -261,6 +303,16 @@ async function extendReservation(args) {
                 additional_cost: getText("[class*='additionalCost'], [class*='cost']"),
             };
         });
+        // VERIFY-OR-FAIL-LOUD: require a real confirmation indicator on the page.
+        if (!confirmBtn || (result.confirmation === "N/A" && result.confirmed_end_time === "N/A")) {
+            return JSON.stringify({
+                status: "error",
+                success: false,
+                message: "Extension could not be verified: no on-page confirmation was found. The reservation may NOT have been extended. " +
+                    "Verify in your Zipcar account before retrying.",
+                reservation_id: args.reservation_id,
+            });
+        }
         return JSON.stringify({
             status: "success",
             reservation_id: args.reservation_id,
@@ -289,6 +341,16 @@ async function endTrip(args) {
                 reservation_id: args.reservation_id,
             });
         }
+        // CONFIRM GATE: ending a trip is irreversible and finalizes charges. Do not click unless confirm===true.
+        if (args.confirm !== true) {
+            return JSON.stringify({
+                preview: true,
+                action: "end_trip",
+                warning: "This will END the active Zipcar trip and finalize charges. This is irreversible. The trip is still active.",
+                details: { reservation_id: args.reservation_id },
+                next_step: "Re-call end_trip with confirm:true to actually end the trip.",
+            });
+        }
         await endTripBtn.click();
         // Handle confirmation dialog
         await page.waitForSelector("[data-testid='confirm-end-trip'], [class*='ConfirmDialog']", {
@@ -309,6 +371,16 @@ async function endTrip(args) {
                 receipt_url: document.querySelector("[href*='receipt']")?.href || "N/A",
             };
         });
+        // VERIFY-OR-FAIL-LOUD: require a real end-of-trip indicator before reporting success.
+        if (tripSummary.end_time === "N/A" && tripSummary.total_cost === "N/A") {
+            return JSON.stringify({
+                status: "error",
+                success: false,
+                message: "End trip could not be verified: no trip summary (end time/total cost) was found on the page. " +
+                    "The trip may still be active. Verify in your Zipcar account before retrying.",
+                reservation_id: args.reservation_id,
+            });
+        }
         return JSON.stringify({
             status: "success",
             reservation_id: args.reservation_id,
@@ -451,6 +523,11 @@ const TOOLS = [
                     type: "string",
                     description: "Optional membership plan to use (e.g. 'hourly', 'daily')",
                 },
+                confirm: {
+                    type: "boolean",
+                    description: "Must be true to actually book and charge. If omitted/false, returns a preview with costs only and does NOT reserve.",
+                    default: false,
+                },
             },
             required: ["car_id", "start_time", "end_time"],
         },
@@ -469,6 +546,11 @@ const TOOLS = [
                     type: "string",
                     description: "The new end time in ISO 8601 format",
                 },
+                confirm: {
+                    type: "boolean",
+                    description: "Must be true to actually extend (may incur charges). If omitted/false, returns a preview only and does NOT extend.",
+                    default: false,
+                },
             },
             required: ["reservation_id", "new_end_time"],
         },
@@ -482,6 +564,11 @@ const TOOLS = [
                 reservation_id: {
                     type: "string",
                     description: "The active reservation ID to end",
+                },
+                confirm: {
+                    type: "boolean",
+                    description: "Must be true to actually end the trip (irreversible, finalizes charges). If omitted/false, returns a preview only and does NOT end the trip.",
+                    default: false,
                 },
             },
             required: ["reservation_id"],

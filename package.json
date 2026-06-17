@@ -1,6 +1,6 @@
 {
   "name": "@striderlabs/mcp-zipcar",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MCP server for Zipcar car sharing service automation",
   "author": "Strider Labs <hello@striderlabs.ai>",
   "license": "MIT",
